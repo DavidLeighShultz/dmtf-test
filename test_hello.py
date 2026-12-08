@@ -26,8 +26,10 @@ async def entrypoint(ctx: JobContext) -> None:
 
 if __name__ == "__main__":
     cli.run_app(
-        WorkerOptions(
-            entrypoint_fnc=entrypoint,
-            agent_name="voice-assistant",
-        )
+    WorkerOptions(
+        entrypoint_fnc=entrypoint,
+        agent_name="voice-assistant",
+        num_idle_processes=0,
     )
+)
+
