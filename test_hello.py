@@ -22,6 +22,8 @@ async def send_dtmf_one_after_wait(room: rtc.Room) -> None:
 
 async def entrypoint(ctx: JobContext) -> None:
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+    participant = await ctx.wait_for_participant()
+    logger.info("Participant joined: %s", participant.identity)
     asyncio.create_task(send_dtmf_one_after_wait(ctx.room))
 
 if __name__ == "__main__":
