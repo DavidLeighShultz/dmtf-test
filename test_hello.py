@@ -29,8 +29,10 @@ if __name__ == "__main__":
         WorkerOptions(
             entrypoint_fnc=entrypoint,
             agent_name="voice-assistant",
-            num_idle_processes=1,
+            num_idle_processes=0,
+            load_threshold=0.95,
         )
     )
+
 
 
