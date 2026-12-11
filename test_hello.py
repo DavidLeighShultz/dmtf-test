@@ -14,6 +14,7 @@ from livekit.agents import (
     WorkerOptions,
     cli,
 )
+from livekit.plugins import google
 
 load_dotenv()
 logger = logging.getLogger("dtmf-test-worker")
@@ -22,6 +23,7 @@ AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "voice-assistant").strip() or "voic
 DTMF_DIGIT = os.getenv("DTMF_DIGIT", "1").strip() or "1"
 DTMF_DELAY_SEC = float(os.getenv("DTMF_DELAY_SEC", "20.0"))
 POST_DTMF_PAUSE_SEC = float(os.getenv("POST_DTMF_PAUSE_SEC", "5.0"))
+GREETING_TEXT = "Hello."
 
 DTMF_CODE_MAP = {
     "0": 0,
@@ -75,8 +77,27 @@ async def _stream_silence_or_tone(
         await asyncio.sleep(frame_duration)
 
 
-async def _send_dtmf_and_pause(
-    room: rtc.Room, digit: str, delay_sec: float, pause_sec: float
+async def _speak_text_once(
+    audio_source: rtc.AudioSource,
+    text: str,
+) -> None:
+    """Synthesizes short spoken text via Gemini/Google TTS and pushes audio frames."""
+    tts = google.TTS()
+    try:
+        async for audio_event in tts.synthesize(text):
+            if audio_event.frame is not None:
+                await audio_source.capture_frame(audio_event.frame)
+    finally:
+        await tts.aclose()
+
+
+async def _send_dtmf_pause_and_greet(
+    room: rtc.Room,
+    audio_source: rtc.AudioSource,
+    digit: str,
+    delay_sec: float,
+    pause_sec: float,
+    greeting: str,
 ) -> None:
     code = DTMF_CODE_MAP.get(digit)
     if code is None:
@@ -98,7 +119,9 @@ async def _send_dtmf_and_pause(
         logger.info("Pausing %.1fs after DTMF before greeting...", pause_sec)
         await asyncio.sleep(pause_sec)
 
-    logger.info("Post-DTMF pause complete; ready for greeting.")
+    logger.info("Speaking greeting: %s", greeting)
+    await _speak_text_once(audio_source, greeting)
+    logger.info("Greeting finished; ready for PIN gate.")
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -129,9 +152,14 @@ async def entrypoint(ctx: JobContext) -> None:
             tone_hz=0.0,
         )
     )
-    dtmf_task = asyncio.create_task(
-        _send_dtmf_and_pause(
-            ctx.room, DTMF_DIGIT, DTMF_DELAY_SEC, POST_DTMF_PAUSE_SEC
+    flow_task = asyncio.create_task(
+        _send_dtmf_pause_and_greet(
+            ctx.room,
+            audio_source,
+            DTMF_DIGIT,
+            DTMF_DELAY_SEC,
+            POST_DTMF_PAUSE_SEC,
+            GREETING_TEXT,
         )
     )
 
@@ -144,10 +172,10 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         await disconnected_event.wait()
     finally:
-        for task in (dtmf_task, audio_task):
+        for task in (flow_task, audio_task):
             if not task.done():
                 task.cancel()
-        await asyncio.gather(dtmf_task, audio_task, return_exceptions=True)
+        await asyncio.gather(flow_task, audio_task, return_exceptions=True)
         elapsed = time.monotonic() - start_ts
         logger.info("Call finished in %.1fs for room '%s'.", elapsed, ctx.room.name)
 
