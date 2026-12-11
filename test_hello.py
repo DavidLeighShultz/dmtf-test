@@ -21,6 +21,7 @@ logger = logging.getLogger("dtmf-test-worker")
 AGENT_NAME = os.getenv("LIVEKIT_AGENT_NAME", "voice-assistant").strip() or "voice-assistant"
 DTMF_DIGIT = os.getenv("DTMF_DIGIT", "1").strip() or "1"
 DTMF_DELAY_SEC = float(os.getenv("DTMF_DELAY_SEC", "20.0"))
+POST_DTMF_PAUSE_SEC = float(os.getenv("POST_DTMF_PAUSE_SEC", "5.0"))
 
 DTMF_CODE_MAP = {
     "0": 0,
@@ -74,7 +75,9 @@ async def _stream_silence_or_tone(
         await asyncio.sleep(frame_duration)
 
 
-async def _send_dtmf_once(room: rtc.Room, digit: str, delay_sec: float) -> None:
+async def _send_dtmf_and_pause(
+    room: rtc.Room, digit: str, delay_sec: float, pause_sec: float
+) -> None:
     code = DTMF_CODE_MAP.get(digit)
     if code is None:
         logger.warning("Unsupported DTMF digit '%s'; skipping.", digit)
@@ -90,6 +93,12 @@ async def _send_dtmf_once(room: rtc.Room, digit: str, delay_sec: float) -> None:
 
     await room.local_participant.publish_dtmf(code=code, digit=digit)
     logger.info("Sent DTMF '%s' (code=%d) once in room '%s'.", digit, code, room.name)
+
+    if pause_sec > 0:
+        logger.info("Pausing %.1fs after DTMF before greeting...", pause_sec)
+        await asyncio.sleep(pause_sec)
+
+    logger.info("Post-DTMF pause complete; ready for greeting.")
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -117,11 +126,13 @@ async def entrypoint(ctx: JobContext) -> None:
             audio_source=audio_source,
             sample_rate=sample_rate,
             num_channels=num_channels,
-            tone_hz=0.0,  # Set e.g. 440.0 if you want an audible test tone
+            tone_hz=0.0,
         )
     )
     dtmf_task = asyncio.create_task(
-        _send_dtmf_once(ctx.room, DTMF_DIGIT, DTMF_DELAY_SEC)
+        _send_dtmf_and_pause(
+            ctx.room, DTMF_DIGIT, DTMF_DELAY_SEC, POST_DTMF_PAUSE_SEC
+        )
     )
 
     disconnected_event = asyncio.Event()
