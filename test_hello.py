@@ -10,7 +10,6 @@ from livekit import rtc
 from livekit.agents import (
     AutoSubscribe,
     JobContext,
-    JobExecutorType,
     WorkerOptions,
     cli,
 )
@@ -41,38 +40,23 @@ DTMF_CODE_MAP = {
 }
 
 
-async def _stream_silence_or_tone(
+async def _stream_silence(
     audio_source: rtc.AudioSource,
     sample_rate: int = 48000,
     num_channels: int = 1,
-    tone_hz: float = 0.0,
-    amplitude: float = 0.05,
 ) -> None:
-    """Streams lightweight 20ms PCM frames to keep the SIP media path active."""
+    """Streams lightweight 20ms silent PCM frames to keep the SIP media path active."""
     frame_duration = 0.02
     samples_per_channel = int(sample_rate * frame_duration)
-    phase = 0.0
-    step = (2.0 * math.pi * tone_hz) / sample_rate if tone_hz > 0 else 0.0
+    silent_bytes = b"\x00\x00" * (samples_per_channel * num_channels)
+    frame = rtc.AudioFrame(
+        data=silent_bytes,
+        sample_rate=sample_rate,
+        num_channels=num_channels,
+        samples_per_channel=samples_per_channel,
+    )
 
     while True:
-        buf = bytearray(samples_per_channel * num_channels * 2)
-        for i in range(samples_per_channel):
-            if tone_hz > 0:
-                val = int(math.sin(phase) * amplitude * 32767)
-                phase += step
-            else:
-                val = 0
-            packed = struct.pack("<h", max(-32768, min(32767, val)))
-            for ch in range(num_channels):
-                idx = (i * num_channels + ch) * 2
-                buf[idx : idx + 2] = packed
-
-        frame = rtc.AudioFrame(
-            data=bytes(buf),
-            sample_rate=sample_rate,
-            num_channels=num_channels,
-            samples_per_channel=samples_per_channel,
-        )
         await audio_source.capture_frame(frame)
         await asyncio.sleep(frame_duration)
 
@@ -81,7 +65,7 @@ async def _speak_text_once(
     audio_source: rtc.AudioSource,
     text: str,
 ) -> None:
-    """Synthesizes short spoken text via Gemini/Google TTS and pushes audio frames."""
+    """Synthesizes short spoken text via Google TTS and pushes audio frames."""
     tts = google.TTS()
     try:
         async for audio_event in tts.synthesize(text):
@@ -121,7 +105,7 @@ async def _send_dtmf_pause_and_greet(
 
     logger.info("Speaking greeting: %s", greeting)
     await _speak_text_once(audio_source, greeting)
-    logger.info("Greeting finished; ready for PIN gate.")
+    logger.info("Greeting finished.")
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -145,11 +129,10 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     audio_task = asyncio.create_task(
-        _stream_silence_or_tone(
+        _stream_silence(
             audio_source=audio_source,
             sample_rate=sample_rate,
             num_channels=num_channels,
-            tone_hz=0.0,
         )
     )
     flow_task = asyncio.create_task(
@@ -180,17 +163,10 @@ async def entrypoint(ctx: JobContext) -> None:
         logger.info("Call finished in %.1fs for room '%s'.", elapsed, ctx.room.name)
 
 
-def _report_worker_load(_worker) -> float:
-    return 0.0
-
-
 if __name__ == "__main__":
     cli.run_app(
         WorkerOptions(
             entrypoint_fnc=entrypoint,
             agent_name=AGENT_NAME,
-            job_executor_type=JobExecutorType.THREAD,
-            num_idle_processes=0,
-            load_fnc=_report_worker_load,
         )
     )
