@@ -180,7 +180,7 @@ async def entrypoint(ctx: JobContext) -> None:
         logger.info("Call finished in %.1fs for room '%s'.", elapsed, ctx.room.name)
 
 
-async def _report_worker_load(_worker) -> float:
+def _report_worker_load(_worker) -> float:
     return 0.0
 
 
@@ -190,7 +190,7 @@ if __name__ == "__main__":
             entrypoint_fnc=entrypoint,
             agent_name=AGENT_NAME,
             job_executor_type=JobExecutorType.THREAD,
-            num_idle_processes=1,
+            num_idle_processes=0,
             load_fnc=_report_worker_load,
         )
     )
