@@ -1,0 +1,12 @@
+app = "dmff-test-worker"
+primary_region = "sjc"
+
+[build]
+
+[processes]
+  worker = "python test_hello.py start"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 1024
