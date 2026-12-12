@@ -5,6 +5,7 @@ primary_region = "sjc"
   dockerfile = "Dockerfile"
 
 [processes]
+  app = "python test_hello.py start"
   worker = "python test_hello.py start"
 
 [[vm]]
